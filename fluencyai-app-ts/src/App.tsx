@@ -92,7 +92,7 @@ function App() {
             </div>
           )}
 
-          {activeTab === 'vocabulario' && (
+          {activeTab === 'vocabulario' && ( 
             <div className="row">
               <div className="col-md-8">
                 <div className="card">
