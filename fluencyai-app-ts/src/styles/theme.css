@@ -1,0 +1,193 @@
+:root {
+  /* Paleta profesional (claro) */
+  --bg: #f6f8fb;
+  --surface: #ffffff;
+  --surface-2: #f1f4f9;
+  --text: #0f172a;
+  --muted: #64748b;
+
+  --primary: #0b3a6e;   /* azul oscuro */
+  --primary-2: #0a2f5a;
+  --accent: #84cc16;    /* verde lima */
+  --warning: #f59e0b;   /* ámbar */
+  --danger: #ef4444;
+
+  --border: #e2e8f0;
+  --shadow: 0 10px 30px rgba(2, 6, 23, 0.08);
+
+  --radius: 14px;
+}
+
+:root[data-theme="dark"] {
+  /* Paleta profesional (oscuro) */
+  --bg: #0b1220;
+  --surface: #0f172a;
+  --surface-2: #111c33;
+  --text: #e5e7eb;
+  --muted: #94a3b8;
+
+  --primary: #1d4ed8;
+  --primary-2: #1e40af;
+  --accent: #a3e635;
+  --warning: #fbbf24;
+  --danger: #f87171;
+
+  --border: rgba(148, 163, 184, 0.22);
+  --shadow: 0 12px 35px rgba(0, 0, 0, 0.35);
+}
+
+/* Base */
+body {
+  background: var(--bg);
+  color: var(--text);
+}
+
+.card {
+  border: 1px solid var(--border) !important;
+  border-radius: var(--radius) !important;
+  box-shadow: var(--shadow);
+  background: var(--surface) !important;
+}
+
+.card-header {
+  border-bottom: 1px solid var(--border) !important;
+  background: var(--surface-2) !important;
+}
+
+.text-muted {
+  color: var(--muted) !important;
+}
+
+.navbar {
+  background: linear-gradient(135deg, var(--primary), var(--primary-2)) !important;
+}
+
+/* Botones */
+.btn-primary {
+  background: var(--primary) !important;
+  border-color: var(--primary) !important;
+}
+.btn-outline-primary {
+  color: var(--primary) !important;
+  border-color: var(--primary) !important;
+}
+
+.btn-success {
+  background: var(--accent) !important;
+  border-color: var(--accent) !important;
+  color: #0b1220 !important;
+}
+.btn-outline-success {
+  color: var(--accent) !important;
+  border-color: var(--accent) !important;
+}
+
+.btn-warning {
+  background: var(--warning) !important;
+  border-color: var(--warning) !important;
+}
+
+.form-control,
+.form-select {
+  border-radius: 12px !important;
+  border: 1px solid var(--border) !important;
+  background: var(--surface) !important;
+  color: var(--text) !important;
+}
+
+.form-control::placeholder {
+  color: var(--muted) !important;
+}
+
+.list-group-item {
+  background: var(--surface) !important;
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+}
+
+/* Pills */
+.nav-pills .nav-link {
+  border-radius: 999px !important;
+  color: var(--text) !important;
+  background: var(--surface) !important;
+  border: 1px solid var(--border);
+}
+.nav-pills .nav-link.active {
+  background: var(--primary) !important;
+  border-color: var(--primary) !important;
+  color: #fff !important;
+}
+/* --- FIX DARK MODE CONTRAST (Bootstrap overrides) --- */
+
+/* Títulos y textos dentro de cards */
+.card,
+.card * {
+  color: var(--text);
+}
+
+.card-title,
+.card-header,
+.card-header * {
+  color: var(--text) !important;
+}
+
+/* Inputs y selects (texto visible en oscuro) */
+.form-control,
+.form-select {
+  color: var(--text) !important;
+}
+
+/* List group items */
+.list-group-item,
+.list-group-item * {
+  color: var(--text) !important;
+}
+
+/* Badge dentro de list group (si se ve raro) */
+.badge {
+  color: #0b1220;
+}
+
+/* En modo oscuro, algunos badges se ven mejor así */
+:root[data-theme="dark"] .badge.bg-info {
+  color: #0b1220 !important;
+}
+
+/* Botones outline que en oscuro quedan raros */
+.btn-outline-info {
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+}
+.btn-outline-info:hover {
+  background: var(--surface-2) !important;
+}
+/* --- Vocab list layout --- */
+
+.vocab-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 16px;
+}
+
+/* Texto + badge juntos */
+.vocab-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* Botón papelera */
+.vocab-delete {
+  margin-left: 24px;       /* ⬅️ separación clara */
+  min-width: 42px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Hover suave */
+.vocab-item:hover {
+  background: var(--surface-2);
+}

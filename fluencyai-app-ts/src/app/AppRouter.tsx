@@ -42,7 +42,6 @@ export default function AppRouter() {
           setLanguage(lang);
         }
       } catch {
-        // Si falla lectura (raro), forzamos selección
         setNeedsLanguage(true);
         setLanguage(null);
       } finally {
@@ -85,5 +84,6 @@ export default function AppRouter() {
   }
 
   // Ya tiene idioma, entra a la app
-  return <DashboardScreen activeLanguage={language} />;
+  return <DashboardScreen />;
+
 }

@@ -30,11 +30,9 @@ export default function RegisterScreen({ onGoLogin }: Props) {
 
     try {
       setLoading(true);
-      // Crea cuenta + inicia sesión automáticamente en Firebase
       await registerWithEmail(cleanEmail, pass);
 
-      // (Opcional) Si quieres guardar nombre, lo haremos luego en user.service.ts
-      // de momento con Auth ya funciona, y Firestore guarda email/uid.
+    
     } catch (e: any) {
       alert(e?.message ?? "Error al crear la cuenta");
     } finally {

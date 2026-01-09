@@ -18,7 +18,6 @@ export default function LanguagePickerScreen({ onSelect }: Props) {
       </div>
 
       <div className="row g-4">
-        {/* CHINO */}
         <div className="col-md-4">
           <div
             className="card h-100 text-center shadow-sm language-card"
@@ -36,7 +35,6 @@ export default function LanguagePickerScreen({ onSelect }: Props) {
           </div>
         </div>
 
-        {/* INGLÉS */}
         <div className="col-md-4">
           <div
             className="card h-100 text-center shadow-sm language-card"
@@ -54,7 +52,6 @@ export default function LanguagePickerScreen({ onSelect }: Props) {
           </div>
         </div>
 
-        {/* ESPAÑOL */}
         <div className="col-md-4">
           <div
             className="card h-100 text-center shadow-sm language-card"
