@@ -6,6 +6,7 @@ import { auth } from "../../firebase/firebaseConfig";
 import {
   listenUserVocab,
   upsertManyWords,
+  upsertManyWordsWithPinyin,
   upsertWord,
   type VocabDoc,
   deleteWord,
@@ -17,6 +18,19 @@ type Props = {
 
 function normalizeWord(w: string) {
   return w.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+async function getPinyinFromAI(chinese: string): Promise<string> {
+  const prompt =
+    `Convierte este texto chino a pinyin con tonos. ` +
+    `Devuelve SOLO el pinyin, sin explicaciones.\n\nTexto: ${chinese}`;
+
+  const res = await window.api.aiReply({
+    language: "zh",
+    messages: [{ role: "user", content: prompt }],
+  });
+
+  return res.text.split(/\r?\n/)[0].trim();
 }
 
 export default function VocabTab({ activeLanguage }: Props) {
@@ -50,7 +64,17 @@ export default function VocabTab({ activeLanguage }: Props) {
     const w = newWord.trim();
     if (!w) return;
 
-    await upsertWord(user.uid, activeLanguage, w, "manual");
+    let pinyin: string | undefined = undefined;
+
+    if (activeLanguage === "zh") {
+      try {
+        pinyin = await getPinyinFromAI(w);
+      } catch (e) {
+        console.error("Error obteniendo pinyin:", e);
+      }
+    }
+
+    await upsertWord(user.uid, activeLanguage, w, "manual", pinyin);
     setNewWord("");
   }
 
@@ -62,52 +86,159 @@ export default function VocabTab({ activeLanguage }: Props) {
     setIsLoadingAI(true);
 
     try {
-      const prompt =
-  `Genera EXACTAMENTE 20 palabras o expresiones útiles en ${langName}.
-Devuelve SOLO una lista numerada del 1 al 20.
-NO escribas saludos, explicaciones, frases introductorias ni texto adicional.
-NO incluyas encabezados.
-Cada línea debe contener únicamente la palabra o expresión.`;
-
-      const res = await window.api.aiReply({
-        language: activeLanguage,
-        messages: [{ role: "user", content: prompt }],
-      });
-
-     const lines = res.text
-  .split(/\r?\n/)
-  .map((l) => l.trim())
-  .filter((l) => /^\d+[\).\-\s]+/.test(l));
-
-      const rawParsed = lines
-        .map((l) => l.replace(/^\d+[\).\-\s]+/, "").trim())
-        .filter(Boolean);
-
       const existing = new Set(items.map((it) => normalizeWord(it.text)));
+      const target = 20;
 
-      const unique: string[] = [];
-      const seenNew = new Set<string>();
+      // ====== CASO CHINO (汉字 - pinyin) ======
+      if (activeLanguage === "zh") {
+        const collected: { text: string; pinyin?: string }[] = [];
+        const seenNew = new Set<string>();
+        const maxRounds = 4;
 
-      for (const w of rawParsed) {
-        const key = normalizeWord(w);
-        if (!key) continue;
+        for (
+          let round = 1;
+          round <= maxRounds && collected.length < target;
+          round++
+        ) {
+          const missing = target - collected.length;
 
-        if (seenNew.has(key)) continue;
+          const prompt =
+            `Genera EXACTAMENTE ${Math.max(
+              20,
+              missing
+            )} palabras o expresiones útiles en chino (simplificado).
+Devuelve SOLO una lista numerada del 1 al ${Math.max(20, missing)}.
+Formato ESTRICTO por línea: 汉字 - pinyin_con_tonos
+Ejemplos:
+1. 你好 - nǐ hǎo
+2. 谢谢 - xiè xie
+NO escribas saludos, explicaciones, encabezados ni texto adicional.
+NO repitas ninguna palabra.
+Evita estas palabras (ya existentes): ${Array.from(existing)
+              .slice(0, 60)
+              .join(", ")}.`;
 
-        if (existing.has(key)) continue;
+          const res = await window.api.aiReply({
+            language: "zh",
+            messages: [{ role: "user", content: prompt }],
+          });
 
-        seenNew.add(key);
-        unique.push(w.trim());
+          const lines = res.text
+            .split(/\r?\n/)
+            .map((l) => l.trim())
+            .filter((l) => /^\d+[\).\-\s]+/.test(l));
 
-        if (unique.length === 20) break;
-      }
+          const rawParsed = lines
+            .map((l) => l.replace(/^\d+[\).\-\s]+/, "").trim())
+            .filter(Boolean);
 
-      if (unique.length === 0) {
-        alert("No se han generado palabras nuevas (todas eran repetidas). Prueba otra vez.");
+          for (const line of rawParsed) {
+            const parts = line.split(/\s*-\s*/);
+            const hanzi = (parts[0] ?? "").trim();
+            const pinyin = (parts[1] ?? "").trim();
+
+            const key = normalizeWord(hanzi);
+            if (!key) continue;
+
+            if (existing.has(key)) continue;
+            if (seenNew.has(key)) continue;
+
+            seenNew.add(key);
+            collected.push({ text: hanzi, pinyin: pinyin || undefined });
+
+            if (collected.length === target) break;
+          }
+        }
+
+        if (collected.length === 0) {
+          alert(
+            "No se han generado palabras nuevas (todas eran repetidas). Prueba otra vez."
+          );
+          return;
+        }
+
+        await upsertManyWordsWithPinyin(
+          user.uid,
+          activeLanguage,
+          collected.slice(0, 20),
+          "ai"
+        );
+
+        if (collected.length < 20) {
+          alert(
+            `Se han añadido ${collected.length} palabras nuevas (había muchas repetidas).`
+          );
+        }
+
         return;
       }
 
-      await upsertManyWords(user.uid, activeLanguage, unique, "ai");
+      // ====== CASO NORMAL (ES/EN) ======
+      const collected: string[] = [];
+      const seenNew = new Set<string>();
+      const maxRounds = 4;
+
+      for (
+        let round = 1;
+        round <= maxRounds && collected.length < target;
+        round++
+      ) {
+        const missing = target - collected.length;
+
+        const prompt =
+          `Genera EXACTAMENTE ${Math.max(
+            20,
+            missing
+          )} palabras o expresiones útiles en ${langName}.
+Devuelve SOLO una lista numerada del 1 al ${Math.max(20, missing)}.
+NO escribas saludos, explicaciones, encabezados ni texto adicional.
+NO repitas ninguna palabra.
+Evita estas palabras (ya existentes): ${Array.from(existing)
+            .slice(0, 60)
+            .join(", ")}.`;
+
+        const res = await window.api.aiReply({
+          language: activeLanguage,
+          messages: [{ role: "user", content: prompt }],
+        });
+
+        const lines = res.text
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter((l) => /^\d+[\).\-\s]+/.test(l));
+
+        const rawParsed = lines
+          .map((l) => l.replace(/^\d+[\).\-\s]+/, "").trim())
+          .filter(Boolean);
+
+        for (const w of rawParsed) {
+          const key = normalizeWord(w);
+          if (!key) continue;
+
+          if (existing.has(key)) continue;
+          if (seenNew.has(key)) continue;
+
+          seenNew.add(key);
+          collected.push(w.trim());
+
+          if (collected.length === target) break;
+        }
+      }
+
+      if (collected.length === 0) {
+        alert(
+          "No se han generado palabras nuevas (todas eran repetidas). Prueba otra vez."
+        );
+        return;
+      }
+
+      await upsertManyWords(user.uid, activeLanguage, collected.slice(0, 20), "ai");
+
+      if (collected.length < 20) {
+        alert(
+          `Se han añadido ${collected.length} palabras nuevas (había muchas repetidas).`
+        );
+      }
     } catch (e) {
       console.error(e);
       alert("Error llamando a la IA. Mira la consola.");
@@ -168,7 +299,10 @@ Cada línea debe contener únicamente la palabra o expresión.`;
               {items.map((it) => (
                 <div key={it.id} className="list-group-item vocab-item">
                   <div className="vocab-left">
-                    <span className="vocab-text">{it.text}</span>
+                    <div className="d-flex flex-column">
+                      <span className="vocab-text">{it.text}</span>
+                      {it.pinyin && <small className="text-muted">{it.pinyin}</small>}
+                    </div>
 
                     <span
                       className={`badge rounded-pill ${

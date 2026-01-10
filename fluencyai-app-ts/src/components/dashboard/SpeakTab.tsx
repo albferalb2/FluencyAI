@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import type { AppLanguage } from "../../types/language";
 import { LANG_LABEL } from "../../types/language";
+import { TutorTab } from "./TutorTab";
 
 type Props = {
   activeLanguage: AppLanguage;
@@ -30,10 +31,7 @@ export default function SpeakTab({ activeLanguage }: Props) {
     const text = input.trim();
     if (!text || isLoading) return;
 
-    const nextMessages: ChatMsg[] = [
-      ...messages,
-      { role: "user", content: text },
-    ];
+    const nextMessages: ChatMsg[] = [...messages, { role: "user", content: text }];
 
     setMessages(nextMessages);
     setInput("");
@@ -42,10 +40,7 @@ export default function SpeakTab({ activeLanguage }: Props) {
     try {
       const res = await window.api.aiReply({
         language: activeLanguage,
-        messages: [
-          { role: "user", content: systemHint },
-          ...nextMessages,
-        ],
+        messages: [{ role: "user", content: systemHint }, ...nextMessages],
       });
 
       setMessages((prev) => [...prev, { role: "assistant", content: res.text }]);
@@ -87,17 +82,14 @@ export default function SpeakTab({ activeLanguage }: Props) {
                 {messages.map((m, idx) => (
                   <div
                     key={idx}
-                    className={`p-2 rounded ${
-                      m.role === "user" ? "bg-primary text-white align-self-end" : "bg-light border align-self-start"
-                    }`}
-                    style={{ maxWidth: "80%" }}
+                    className={`chat-message ${m.role === "user" ? "user" : "ai"}`}
                   >
                     {m.content}
                   </div>
                 ))}
 
                 {isLoading && (
-                  <div className="p-2 rounded bg-light border align-self-start text-muted" style={{ maxWidth: "80%" }}>
+                  <div className="chat-message ai chat-typing">
                     La IA está escribiendo…
                   </div>
                 )}
@@ -117,7 +109,11 @@ export default function SpeakTab({ activeLanguage }: Props) {
                 }}
                 disabled={isLoading}
               />
-              <button className="btn btn-success" onClick={send} disabled={isLoading || !input.trim()}>
+              <button
+                className="btn btn-success"
+                onClick={send}
+                disabled={isLoading || !input.trim()}
+              >
                 Enviar
               </button>
             </div>
@@ -127,13 +123,12 @@ export default function SpeakTab({ activeLanguage }: Props) {
 
       <div className="col-12">
         <div className="card">
-          <div className="card-header bg-info text-white">
-            <h5 className="card-title mb-0">Modo Tutor (próximamente)</h5>
-          </div>
+          <div className="col-12">
+  <TutorTab activeLanguage={activeLanguage} />
+</div>
+
           <div className="card-body">
-            <p className="text-muted mb-0">
-              Aquí luego pondremos lecciones guiadas, nivel, objetivos, etc.
-            </p>
+            
           </div>
         </div>
       </div>

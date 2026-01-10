@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
-import "bootstrap/dist/js/bootstrap.bundle.min.js";
+import { useState } from "react";
 import { logout } from "../firebase/auth.service";
 import type { AppLanguage } from "../types/language";
 import { LANG_LABEL } from "../types/language";
 import { useTheme } from "../hooks/useTheme";
+import { useTrackLanguageTime } from "../hooks/useTrackLanguageTime";
 
 import DashboardTabs from "../components/dashboard/DashboardTabs";
 import SpeakTab from "../components/dashboard/SpeakTab";
@@ -12,19 +12,17 @@ import ProgressTab from "../components/dashboard/ProgressTab";
 
 type TabKey = "hablar" | "vocabulario" | "progreso";
 
-export default function DashboardScreen() {
+type Props = {
+  activeLanguage: AppLanguage;
+  onChangeLanguage: (lang: AppLanguage) => Promise<void> | void;
+};
+
+export default function DashboardScreen({ activeLanguage, onChangeLanguage }: Props) {
   const [activeTab, setActiveTab] = useState<TabKey>("hablar");
-
-  const [activeLanguage, setActiveLanguage] = useState<AppLanguage>(() => {
-    const saved = localStorage.getItem("activeLanguage");
-    return saved === "es" || saved === "en" || saved === "zh" ? saved : "es";
-  });
-
-  useEffect(() => {
-    localStorage.setItem("activeLanguage", activeLanguage);
-  }, [activeLanguage]);
-
   const { theme, toggleTheme } = useTheme();
+
+  // ✅ suma tiempo automáticamente por idioma
+  useTrackLanguageTime(activeLanguage);
 
   return (
     <div className="container-fluid p-0">
@@ -38,17 +36,11 @@ export default function DashboardScreen() {
           </div>
 
           <div className="d-flex gap-2 align-items-center">
-            <button
-              className="btn btn-outline-light btn-sm"
-              onClick={toggleTheme}
-            >
+            <button className="btn btn-outline-light btn-sm" onClick={toggleTheme}>
               {theme === "dark" ? "☀️ Claro" : "🌙 Oscuro"}
             </button>
 
-            <button
-              className="btn btn-outline-light btn-sm"
-              onClick={logout}
-            >
+            <button className="btn btn-outline-light btn-sm" onClick={logout}>
               Cerrar sesión
             </button>
           </div>
@@ -56,25 +48,13 @@ export default function DashboardScreen() {
       </nav>
 
       <div className="container mt-4">
-        <DashboardTabs
-          activeTab={activeTab}
-          setActiveTab={setActiveTab}
-        />
+        <DashboardTabs activeTab={activeTab} setActiveTab={setActiveTab} />
 
         <div className="mt-4">
-          {activeTab === "hablar" && (
-            <SpeakTab activeLanguage={activeLanguage} />
-          )}
-
-          {activeTab === "vocabulario" && (
-            <VocabTab activeLanguage={activeLanguage} />
-          )}
-
+          {activeTab === "hablar" && <SpeakTab activeLanguage={activeLanguage} />}
+          {activeTab === "vocabulario" && <VocabTab activeLanguage={activeLanguage} />}
           {activeTab === "progreso" && (
-            <ProgressTab
-              activeLanguage={activeLanguage}
-              onChangeLanguage={setActiveLanguage}
-            />
+            <ProgressTab activeLanguage={activeLanguage} onChangeLanguage={onChangeLanguage} />
           )}
         </div>
       </div>

@@ -84,6 +84,6 @@ export default function AppRouter() {
   }
 
   // Ya tiene idioma, entra a la app
-  return <DashboardScreen />;
+return <DashboardScreen activeLanguage={language} onChangeLanguage={handleSelectLanguage} />;
 
 }

@@ -9,16 +9,18 @@ import {
   where,
   orderBy,
   type Unsubscribe,
+  deleteDoc,
 } from "firebase/firestore";
+
 import { db } from "./firebaseConfig";
 import type { AppLanguage } from "../types/language";
-import { deleteDoc } from "firebase/firestore"; 
 
 export type VocabDoc = {
   id: string;
   text: string;
   language: AppLanguage;
   source: "manual" | "ai";
+  pinyin?: string;
   createdAt?: any;
 };
 
@@ -27,7 +29,8 @@ function makeDocId(language: AppLanguage, word: string) {
     .trim()
     .toLowerCase()
     .replace(/\s+/g, "_")
-    .replace(/[\/\\#?]/g, "_"); 
+    .replace(/[\/\\#?]/g, "_");
+
   return `${language}_${normalized}`.slice(0, 150);
 }
 
@@ -39,7 +42,11 @@ export function listenUserVocab(
 ): Unsubscribe {
   const colRef = collection(db, "users", uid, "vocab");
 
-const q = query(colRef, where("language", "==", language));
+  const q = query(
+    colRef,
+    where("language", "==", language),
+    orderBy("createdAt", "desc")
+  );
 
   return onSnapshot(
     q,
@@ -51,6 +58,7 @@ const q = query(colRef, where("language", "==", language));
           text: data.text,
           language: data.language,
           source: data.source,
+          pinyin: data.pinyin ?? undefined,
           createdAt: data.createdAt,
         };
       });
@@ -60,7 +68,13 @@ const q = query(colRef, where("language", "==", language));
   );
 }
 
-export async function upsertWord(uid: string, language: AppLanguage, text: string, source: "manual" | "ai") {
+export async function upsertWord(
+  uid: string,
+  language: AppLanguage,
+  text: string,
+  source: "manual" | "ai",
+  pinyin?: string
+) {
   const word = text.trim();
   if (!word) return;
 
@@ -73,13 +87,19 @@ export async function upsertWord(uid: string, language: AppLanguage, text: strin
       text: word,
       language,
       source,
+      pinyin: pinyin ?? null,
       createdAt: serverTimestamp(),
     },
     { merge: true }
   );
 }
 
-export async function upsertManyWords(uid: string, language: AppLanguage, words: string[], source: "manual" | "ai") {
+export async function upsertManyWords(
+  uid: string,
+  language: AppLanguage,
+  words: string[],
+  source: "manual" | "ai"
+) {
   const batch = writeBatch(db);
 
   for (const w of words) {
@@ -103,6 +123,38 @@ export async function upsertManyWords(uid: string, language: AppLanguage, words:
 
   await batch.commit();
 }
+
+export async function upsertManyWordsWithPinyin(
+  uid: string,
+  language: AppLanguage,
+  items: { text: string; pinyin?: string }[],
+  source: "manual" | "ai"
+) {
+  const batch = writeBatch(db);
+
+  for (const it of items) {
+    const word = it.text.trim();
+    if (!word) continue;
+
+    const id = makeDocId(language, word);
+    const ref = doc(db, "users", uid, "vocab", id);
+
+    batch.set(
+      ref,
+      {
+        text: word,
+        language,
+        source,
+        pinyin: it.pinyin ?? null,
+        createdAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+  }
+
+  await batch.commit();
+}
+
 export async function deleteWord(uid: string, docId: string) {
   const ref = doc(db, "users", uid, "vocab", docId);
   await deleteDoc(ref);

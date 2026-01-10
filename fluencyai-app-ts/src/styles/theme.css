@@ -191,3 +191,39 @@ body {
 .vocab-item:hover {
   background: var(--surface-2);
 }
+/* ===== Chat bubbles ===== */
+.chat-message {
+  max-width: 80%;
+  padding: 10px 14px;
+  border-radius: 12px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+}
+
+/* Usuario */
+.chat-message.user {
+  align-self: flex-end;
+  background-color: #0d6efd;
+  color: #ffffff;
+}
+
+/* IA - modo claro */
+body:not(.dark) .chat-message.ai {
+  align-self: flex-start;
+  background-color: #f1f3f5;
+  color: #212529;
+  border: 1px solid #dee2e6;
+}
+
+/* IA - modo oscuro */
+body.dark .chat-message.ai {
+  align-self: flex-start;
+  background-color: #1e293b;
+  color: #e5e7eb;
+  border: 1px solid #334155;
+}
+
+/* typing un poco más suave */
+.chat-typing {
+  opacity: 0.85;
+}
