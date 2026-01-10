@@ -5,6 +5,7 @@ import { auth } from "../../firebase/firebaseConfig";
 import { listenTutorProgress } from "../../firebase/tutor.service";
 import { doc, serverTimestamp, setDoc } from "firebase/firestore";
 import { db } from "../../firebase/firebaseConfig";
+import { addUsedTutorWords, getUsedTutorWords } from "../../firebase/tutorUsed.service";
 
 type Props = {
   activeLanguage: AppLanguage;
@@ -24,13 +25,36 @@ type TutorProgress = {
   attempts: number;
 };
 
-function safeJsonParse(text: string) {
-  const start = text.indexOf("{");
-  const end = text.lastIndexOf("}");
-  if (start !== -1 && end !== -1 && end > start) {
-    return JSON.parse(text.slice(start, end + 1));
+function difficultyHint(level: number) {
+  if (level <= 1) return "Nivel A1 (muy básico). Palabras comunes y cortas.";
+  if (level === 2) return "Nivel A2. Palabras frecuentes y expresiones cortas.";
+  if (level === 3) return "Nivel B1. Más variedad (verbos, conectores, vocabulario diario).";
+  if (level === 4) return "Nivel B2. Expresiones comunes, sinónimos, vocabulario menos obvio.";
+  return "Nivel C1. Vocabulario avanzado y expresiones; algunas preguntas más difíciles.";
+}
+
+function safeJsonParseArray<T = any>(raw: string): T[] | null {
+  try {
+    const start = raw.indexOf("[");
+    const end = raw.lastIndexOf("]");
+    if (start === -1 || end === -1 || end <= start) {
+      console.error("No se encontró un array JSON en la respuesta:", raw);
+      return null;
+    }
+
+    let jsonOnly = raw.slice(start, end + 1);
+
+    jsonOnly = jsonOnly.replace(/,\s*([\]}])/g, "$1");
+
+    jsonOnly = jsonOnly.replace(/\uFEFF/g, "");
+
+    const parsed = JSON.parse(jsonOnly);
+    return Array.isArray(parsed) ? (parsed as T[]) : null;
+  } catch (e) {
+    console.error("Error parseando JSON IA:", e);
+    console.error("RAW IA:", raw);
+    return null;
   }
-  return JSON.parse(text);
 }
 
 export function TutorTab({ activeLanguage }: Props) {
@@ -76,6 +100,9 @@ export function TutorTab({ activeLanguage }: Props) {
     const user = auth.currentUser;
     if (!user) return alert("Debes iniciar sesión.");
 
+    const level = progress.level ?? 1;
+    const diff = difficultyHint(level);
+
     setLoading(true);
     setStage("idle");
     setQuestions([]);
@@ -83,26 +110,32 @@ export function TutorTab({ activeLanguage }: Props) {
     setScore(0);
 
     try {
+      const used = await getUsedTutorWords(user.uid, activeLanguage);
+      const avoidList = Array.from(used).slice(0, 120).join(", ");
+
       const prompt = `
 Genera EXACTAMENTE 10 preguntas tipo test para aprender vocabulario.
 Idioma objetivo: ${langName}.
 El usuario es hispanohablante (las opciones deben estar en español).
+Dificultad: ${diff}
 
-Formato de salida: JSON ESTRICTO (sin texto extra).
-Estructura:
-{
-  "questions": [
-    { "word": "WORD_EN_IDIOMA_OBJETIVO", "options": ["op1","op2","op3","op4"], "answerIndex": 0 }
-  ]
-}
+Evita estas palabras porque ya se usaron antes (NO deben aparecer):
+${avoidList || "(ninguna)"}
+
+Devuelve SOLO un JSON válido (sin texto extra).
+Debe ser EXACTAMENTE un ARRAY JSON con 10 elementos:
+
+[
+  { "word": "PALABRA", "options": ["op1","op2","op3","op4"], "answerIndex": 0 }
+]
 
 Reglas:
-- "word" debe estar en ${langName}.
-- "options" deben ser 4 significados en español.
-- Solo 1 opción correcta.
-- answerIndex de 0 a 3.
-- No repitas palabras.
-- No metas saludos ni explicaciones.
+- word está en ${langName}
+- options en español
+- no repitas palabras dentro del test
+- no uses palabras de la lista evitada
+- answerIndex 0..3
+- sin saludos ni texto fuera del JSON
 `;
 
       const res = await window.api.aiReply({
@@ -110,21 +143,22 @@ Reglas:
         messages: [{ role: "user", content: prompt }],
       });
 
-      const json = safeJsonParse(res.text);
-      const qs: Question[] = json.questions;
+      const qs = safeJsonParseArray<Question>(res.text);
 
-      if (!Array.isArray(qs) || qs.length !== 10) {
-        throw new Error("La IA no devolvió 10 preguntas.");
+      if (!qs || qs.length !== 10) {
+        throw new Error("La IA no devolvió 10 preguntas válidas.");
       }
 
       for (const q of qs) {
         if (!q.word || !Array.isArray(q.options) || q.options.length !== 4) {
-          throw new Error("Formato de pregunta inválido.");
+          throw new Error("Formato de pregunta inválido (options).");
         }
         if (typeof q.answerIndex !== "number" || q.answerIndex < 0 || q.answerIndex > 3) {
           throw new Error("answerIndex inválido.");
         }
       }
+
+      await addUsedTutorWords(user.uid, activeLanguage, qs.map((q) => q.word));
 
       setQuestions(qs);
       setAnswers(Array(qs.length).fill(null));
@@ -191,7 +225,7 @@ Reglas:
   return (
     <div className="card">
       <div className="card-header bg-info text-white d-flex justify-content-between align-items-center">
-        <div className="fw-semibold">Modo Tutor — Nivel 1 (Duolingo)</div>
+        <div className="fw-semibold">Modo Tutor — Test (Duolingo)</div>
         <div className="small">
           Idioma: <strong>{langName}</strong>
         </div>
@@ -228,7 +262,7 @@ Reglas:
         {stage === "idle" && (
           <div className="d-flex gap-2">
             <button className="btn btn-primary" onClick={generateLevel1} disabled={loading}>
-              {loading ? "Generando..." : "Empezar Nivel 1 (10 preguntas)"}
+              {loading ? "Generando..." : "Empezar (10 preguntas)"}
             </button>
             <div className="text-muted align-self-center small">(Acierta 8/10 para subir)</div>
           </div>
@@ -272,7 +306,8 @@ Reglas:
         {stage === "result" && (
           <div className="mt-3">
             <div className="alert alert-primary">
-              Resultado: <strong>{score}/10</strong> — {score >= 8 ? "✅ ¡Subes de nivel!" : "❌ Repite para subir"}
+              Resultado: <strong>{score}/10</strong> —{" "}
+              {score >= 8 ? "✅ ¡Subes de nivel!" : "❌ Repite para subir"}
             </div>
 
             <div className="d-flex flex-column gap-2">
@@ -283,7 +318,9 @@ Reglas:
                   <div key={i} className={`p-3 rounded border ${ok ? "border-success" : "border-danger"}`}>
                     <div className="fw-semibold">
                       {i + 1}. {q.word}{" "}
-                      <span className={`ms-2 badge ${ok ? "bg-success" : "bg-danger"}`}>{ok ? "OK" : "FALLO"}</span>
+                      <span className={`ms-2 badge ${ok ? "bg-success" : "bg-danger"}`}>
+                        {ok ? "OK" : "FALLO"}
+                      </span>
                     </div>
                     <div className="small mt-1">
                       Tu respuesta: <strong>{userAns !== null ? q.options[userAns] : "-"}</strong>
@@ -297,7 +334,7 @@ Reglas:
 
             <div className="d-flex gap-2 mt-3">
               <button className="btn btn-primary" onClick={generateLevel1}>
-                Reintentar Nivel 1
+                Nuevo test
               </button>
               <button className="btn btn-outline-secondary" onClick={reset}>
                 Volver
