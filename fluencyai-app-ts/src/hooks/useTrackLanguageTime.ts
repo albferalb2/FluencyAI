@@ -7,21 +7,25 @@ export function useTrackLanguageTime(activeLanguage: AppLanguage, flushEveryMs =
   const startMsRef = useRef<number>(Date.now());
 
   useEffect(() => {
-    const user = auth.currentUser;
-    if (!user) return;
-
-    startLanguageSession(user.uid, activeLanguage).catch(console.error);
-
     startMsRef.current = Date.now();
 
+    const initialUser = auth.currentUser;
+    if (!initialUser) return;
+
+    startLanguageSession(initialUser.uid, activeLanguage).catch(console.error);
+
     const flush = async () => {
+      const currentUser = auth.currentUser;
+      if (!currentUser) return;
+
       const now = Date.now();
       const deltaSec = Math.floor((now - startMsRef.current) / 1000);
       if (deltaSec <= 0) return;
 
       startMsRef.current = now;
+
       try {
-        await addLanguageTime(user.uid, activeLanguage, deltaSec);
+        await addLanguageTime(currentUser.uid, activeLanguage, deltaSec);
       } catch (e) {
         console.error("addLanguageTime error:", e);
       }
@@ -42,6 +46,7 @@ export function useTrackLanguageTime(activeLanguage: AppLanguage, flushEveryMs =
       window.clearInterval(interval);
       window.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("beforeunload", flush);
+
       flush();
     };
   }, [activeLanguage, flushEveryMs]);

@@ -1,4 +1,3 @@
-// electron/main.tsx
 import { app, BrowserWindow, ipcMain } from "electron";
 import { fileURLToPath } from "url";
 import path from "path";
@@ -118,4 +117,3 @@ app.on("window-all-closed", () => {
 app.on("activate", () => {
   if (BrowserWindow.getAllWindows().length === 0) createWindow();
 });
-//# sourceMappingURL=main.js.map

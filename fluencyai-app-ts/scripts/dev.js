@@ -5,7 +5,6 @@ import http from 'http';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-// Función para verificar si el puerto está disponible
 function waitForServer(port, maxAttempts = 30) {
   return new Promise((resolve, reject) => {
     let attempts = 0;
@@ -35,11 +34,9 @@ function waitForServer(port, maxAttempts = 30) {
   });
 }
 
-// Esperar a que Vite esté listo
 console.log('Esperando a que Vite se inicie...');
 await waitForServer(5174);
 
-// Ejecutar Electron con ruta correcta
 console.log('Iniciando Electron...');
 const electronExe = path.join(__dirname, '../node_modules/electron/dist/electron.exe');
 const electron = spawn(electronExe, ['.'], {

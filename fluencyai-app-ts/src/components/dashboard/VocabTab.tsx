@@ -89,7 +89,6 @@ export default function VocabTab({ activeLanguage }: Props) {
       const existing = new Set(items.map((it) => normalizeWord(it.text)));
       const target = 20;
 
-      // ====== CASO CHINO (汉字 - pinyin) ======
       if (activeLanguage === "zh") {
         const collected: { text: string; pinyin?: string }[] = [];
         const seenNew = new Set<string>();
@@ -173,7 +172,6 @@ Evita estas palabras (ya existentes): ${Array.from(existing)
         return;
       }
 
-      // ====== CASO NORMAL (ES/EN) ======
       const collected: string[] = [];
       const seenNew = new Set<string>();
       const maxRounds = 4;

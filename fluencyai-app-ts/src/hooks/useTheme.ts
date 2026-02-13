@@ -10,7 +10,7 @@ export function useTheme() {
   });
 
   useEffect(() => {
-    const root = document.documentElement; // <html>
+    const root = document.documentElement; 
     const saved = localStorage.getItem("theme");
 
     root.setAttribute("data-theme", theme);

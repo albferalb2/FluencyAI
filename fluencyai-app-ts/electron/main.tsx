@@ -5,10 +5,7 @@ import fs from "node:fs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-/**
- * Lee .env en DEV sin usar dotenv (evita errores de bundle).
- * (Para tu proyecto con npm run dev es suficiente.)
- */
+
 function findUpEnv(startDir: string) {
   let dir = startDir;
 
@@ -69,12 +66,10 @@ function loadDotEnv() {
   console.log("[ENV] GEMINI_API_KEY cargada =", Boolean(process.env.GEMINI_API_KEY));
 }
 
-// ✅ Cargar .env solo en dev (evita app.getPath antes de ready)
 
 loadDotEnv();
 
 
-// ✅ IPC Gemini
 ipcMain.handle(
   "ai:reply",
   async (
@@ -133,7 +128,6 @@ const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:ge
 );
 
 function createWindow() {
-  // ✅ Preload (debe existir en dist-electron)
   const preloadPath = path.join(__dirname, "preload.js");
   console.log("[Preload] Path:", preloadPath);
 

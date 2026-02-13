@@ -29,7 +29,6 @@ export default function AppRouter() {
         return;
       }
 
-      // Cargar perfil y comprobar idioma
       try {
         const profile = await getUserProfile(user.uid);
         const lang = profile?.activeLanguage as AppLanguage | undefined;
@@ -78,12 +77,10 @@ export default function AppRouter() {
     );
   }
 
-  // Si está logueado pero sin idioma: obligar a elegir
   if (needsLanguage || !language) {
     return <LanguagePickerScreen onSelect={handleSelectLanguage} />;
   }
 
-  // Ya tiene idioma, entra a la app
 return <DashboardScreen activeLanguage={language} onChangeLanguage={handleSelectLanguage} />;
 
 }

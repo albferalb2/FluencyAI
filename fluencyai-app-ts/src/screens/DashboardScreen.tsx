@@ -21,7 +21,6 @@ export default function DashboardScreen({ activeLanguage, onChangeLanguage }: Pr
   const [activeTab, setActiveTab] = useState<TabKey>("hablar");
   const { theme, toggleTheme } = useTheme();
 
-  // ✅ suma tiempo automáticamente por idioma
   useTrackLanguageTime(activeLanguage);
 
   return (
