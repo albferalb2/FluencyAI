@@ -118,4 +118,41 @@ app.on("window-all-closed", () => {
 app.on("activate", () => {
   if (BrowserWindow.getAllWindows().length === 0) createWindow();
 });
+ipcMain.handle(
+  "tts:speak",
+  async (_event, payload) => {
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) throw new Error("Falta GEMINI_API_KEY en el archivo .env");
+    const model = process.env.GEMINI_TTS_MODEL || "gemini-2.5-pro-preview-tts";
+    const voiceName = payload.voice || "Charon";
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+    const body = {
+      contents: [{ role: "user", parts: [{ text: payload.text }] }],
+      generationConfig: {
+        responseModalities: ["AUDIO"],
+        speechConfig: {
+          voiceConfig: {
+            prebuiltVoiceConfig: { voiceName }
+          }
+        }
+      }
+    };
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
+    if (!res.ok) {
+      const txt = await res.text();
+      throw new Error(`Gemini TTS error ${res.status}: ${txt}`);
+    }
+    const data = await res.json();
+    const inline = data?.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+    if (!inline?.data) throw new Error("No se recibi\xF3 audio (inlineData.data vac\xEDo)");
+    return {
+      mimeType: inline.mimeType || "audio/wav",
+      audioBase64: inline.data
+    };
+  }
+);
 //# sourceMappingURL=main.js.map

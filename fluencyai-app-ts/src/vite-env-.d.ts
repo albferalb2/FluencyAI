@@ -1,7 +1,3 @@
-/// <reference types="vite/client" />
-
-export {};
-
 declare global {
   interface Window {
     api: {
@@ -9,6 +5,14 @@ declare global {
         language: "es" | "en" | "zh";
         messages: { role: "user" | "assistant"; content: string }[];
       }) => Promise<{ text: string }>;
+
+      ttsSpeak: (payload: {
+        language: "es" | "en" | "zh";
+        text: string;
+        voice?: string;
+      }) => Promise<{ mimeType: string; audioBase64: string }>;
     };
   }
 }
+
+export {};

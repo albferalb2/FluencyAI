@@ -126,6 +126,39 @@ const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:ge
     return { text: text || "(sin respuesta)" };
   }
 );
+// ===== WAV helpers (PCM -> WAV) =====
+function parseMimeRate(mimeType: string) {
+  // ejemplo: "audio/L16;rate=24000"
+  const match = /rate=(\d+)/i.exec(mimeType);
+  return match ? parseInt(match[1], 10) : 24000;
+}
+
+function pcm16ToWavBase64(pcmBase64: string, sampleRate = 24000) {
+  const pcm = Buffer.from(pcmBase64, "base64");
+
+  const numChannels = 1;
+  const bitsPerSample = 16;
+  const byteRate = (sampleRate * numChannels * bitsPerSample) / 8;
+  const blockAlign = (numChannels * bitsPerSample) / 8;
+
+  const header = Buffer.alloc(44);
+  header.write("RIFF", 0);
+  header.writeUInt32LE(36 + pcm.length, 4);
+  header.write("WAVE", 8);
+  header.write("fmt ", 12);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20); // PCM
+  header.writeUInt16LE(numChannels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(bitsPerSample, 34);
+  header.write("data", 36);
+  header.writeUInt32LE(pcm.length, 40);
+
+  const wav = Buffer.concat([header, pcm]);
+  return wav.toString("base64");
+}
 
 function createWindow() {
   const preloadPath = path.join(__dirname, "preload.js");
@@ -167,3 +200,50 @@ app.on("window-all-closed", () => {
 app.on("activate", () => {
   if (BrowserWindow.getAllWindows().length === 0) createWindow();
 });
+ipcMain.handle(
+  "tts:speak",
+  async (_event, payload: { language: "es" | "en" | "zh"; text: string; voice?: string }) => {
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) throw new Error("Falta GEMINI_API_KEY en el archivo .env");
+
+    const model = process.env.GEMINI_TTS_MODEL || "gemini-2.5-pro-preview-tts";
+    const voiceName = payload.voice || "Charon";
+
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+
+    const body = {
+      contents: [{ role: "user", parts: [{ text: payload.text }] }],
+      generationConfig: {
+        responseModalities: ["AUDIO"],
+        speechConfig: {
+          voiceConfig: {
+            prebuiltVoiceConfig: { voiceName },
+          },
+        },
+      },
+    };
+
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+    if (!res.ok) {
+      const txt = await res.text();
+      throw new Error(`Gemini TTS error ${res.status}: ${txt}`);
+    }
+
+    const data = await res.json();
+    const inline = data?.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+
+    if (!inline?.data) throw new Error("No se recibió audio (inlineData.data vacío)");
+
+    return {
+      mimeType: inline.mimeType || "audio/wav",
+      audioBase64: inline.data,
+    };
+  }
+  
+);
+
