@@ -20,17 +20,21 @@ function normalizeWord(w: string) {
   return w.trim().toLowerCase().replace(/\s+/g, " ");
 }
 
-async function getPinyinFromAI(chinese: string): Promise<string> {
-  const prompt =
-    `Convierte este texto chino a pinyin con tonos. ` +
-    `Devuelve SOLO el pinyin, sin explicaciones.\n\nTexto: ${chinese}`;
+// 🔊 Texto a voz (Web Speech API)
+function speakWord(text: string, lang: AppLanguage) {
+  if (!("speechSynthesis" in window)) {
+    alert("Tu navegador no soporta Text-to-Speech.");
+    return;
+  }
 
-  const res = await window.api.aiReply({
-    language: "zh",
-    messages: [{ role: "user", content: prompt }],
-  });
+  window.speechSynthesis.cancel();
 
-  return res.text.split(/\r?\n/)[0].trim();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = lang === "es" ? "es-ES" : lang === "en" ? "en-US" : "zh-CN";
+  u.rate = 0.95;
+  u.pitch = 1;
+
+  window.speechSynthesis.speak(u);
 }
 
 export default function VocabTab({ activeLanguage }: Props) {
@@ -57,6 +61,22 @@ export default function VocabTab({ activeLanguage }: Props) {
     return () => unsub();
   }, [activeLanguage]);
 
+  // Traducción a español (Gemini via IPC)
+  async function translateToSpanish(text: string): Promise<string> {
+    if (activeLanguage === "es") return text;
+
+    const prompt =
+      `Traduce al español de forma corta y natural. ` +
+      `Devuelve SOLO la traducción (sin comillas, sin explicación).\n\nTexto: ${text}`;
+
+    const res = await window.api.aiReply({
+      language: "es",
+      messages: [{ role: "user", content: prompt }],
+    });
+
+    return res.text.split(/\r?\n/)[0].trim();
+  }
+
   async function addWord() {
     const user = auth.currentUser;
     if (!user) return alert("Debes iniciar sesión.");
@@ -64,178 +84,184 @@ export default function VocabTab({ activeLanguage }: Props) {
     const w = newWord.trim();
     if (!w) return;
 
-    let pinyin: string | undefined = undefined;
+    setIsLoadingAI(true);
+    try {
+      let translationEs: string | undefined = undefined;
+      let pinyin: string | undefined = undefined;
 
-    if (activeLanguage === "zh") {
-      try {
-        pinyin = await getPinyinFromAI(w);
-      } catch (e) {
-        console.error("Error obteniendo pinyin:", e);
+      // EN/ZH -> traducción a español
+      if (activeLanguage !== "es") {
+        translationEs = await translateToSpanish(w);
       }
-    }
 
-    await upsertWord(user.uid, activeLanguage, w, "manual", pinyin);
-    setNewWord("");
+      // ZH -> pinyin con tonos
+      if (activeLanguage === "zh") {
+        const prompt =
+          `Devuelve SOLO pinyin con tonos para este texto chino (sin explicación).\n\nTexto: ${w}`;
+        const res = await window.api.aiReply({
+          language: "zh",
+          messages: [{ role: "user", content: prompt }],
+        });
+        pinyin = res.text.split(/\r?\n/)[0].trim();
+      }
+
+      // ✅ IMPORTANTE: NO pasamos objetos, pasamos params sueltos
+      await upsertWord(user.uid, activeLanguage, w, "manual", translationEs, pinyin);
+      setNewWord("");
+    } catch (e) {
+      console.error(e);
+      alert("No se pudo añadir la palabra. Mira la consola.");
+    } finally {
+      setIsLoadingAI(false);
+    }
   }
 
   async function generate20() {
     const user = auth.currentUser;
     if (!user) return alert("Debes iniciar sesión.");
-
     if (isLoadingAI) return;
+
     setIsLoadingAI(true);
 
     try {
       const existing = new Set(items.map((it) => normalizeWord(it.text)));
+      const avoidList = Array.from(existing).slice(0, 80).join(", ");
+
       const target = 20;
 
-      if (activeLanguage === "zh") {
-        const collected: { text: string; pinyin?: string }[] = [];
-        const seenNew = new Set<string>();
-        const maxRounds = 4;
-
-        for (
-          let round = 1;
-          round <= maxRounds && collected.length < target;
-          round++
-        ) {
-          const missing = target - collected.length;
-
-          const prompt =
-            `Genera EXACTAMENTE ${Math.max(
-              20,
-              missing
-            )} palabras o expresiones útiles en chino (simplificado).
-Devuelve SOLO una lista numerada del 1 al ${Math.max(20, missing)}.
-Formato ESTRICTO por línea: 汉字 - pinyin_con_tonos
-Ejemplos:
-1. 你好 - nǐ hǎo
-2. 谢谢 - xiè xie
-NO escribas saludos, explicaciones, encabezados ni texto adicional.
-NO repitas ninguna palabra.
-Evita estas palabras (ya existentes): ${Array.from(existing)
-              .slice(0, 60)
-              .join(", ")}.`;
-
-          const res = await window.api.aiReply({
-            language: "zh",
-            messages: [{ role: "user", content: prompt }],
-          });
-
-          const lines = res.text
-            .split(/\r?\n/)
-            .map((l) => l.trim())
-            .filter((l) => /^\d+[\).\-\s]+/.test(l));
-
-          const rawParsed = lines
-            .map((l) => l.replace(/^\d+[\).\-\s]+/, "").trim())
-            .filter(Boolean);
-
-          for (const line of rawParsed) {
-            const parts = line.split(/\s*-\s*/);
-            const hanzi = (parts[0] ?? "").trim();
-            const pinyin = (parts[1] ?? "").trim();
-
-            const key = normalizeWord(hanzi);
-            if (!key) continue;
-
-            if (existing.has(key)) continue;
-            if (seenNew.has(key)) continue;
-
-            seenNew.add(key);
-            collected.push({ text: hanzi, pinyin: pinyin || undefined });
-
-            if (collected.length === target) break;
-          }
-        }
-
-        if (collected.length === 0) {
-          alert(
-            "No se han generado palabras nuevas (todas eran repetidas). Prueba otra vez."
-          );
-          return;
-        }
-
-        await upsertManyWordsWithPinyin(
-          user.uid,
-          activeLanguage,
-          collected.slice(0, 20),
-          "ai"
-        );
-
-        if (collected.length < 20) {
-          alert(
-            `Se han añadido ${collected.length} palabras nuevas (había muchas repetidas).`
-          );
-        }
-
-        return;
-      }
-
-      const collected: string[] = [];
+      // acumulador final (objetos)
+      const collected: { text: string; translationEs?: string; pinyin?: string }[] = [];
       const seenNew = new Set<string>();
       const maxRounds = 4;
 
-      for (
-        let round = 1;
-        round <= maxRounds && collected.length < target;
-        round++
-      ) {
+      for (let round = 1; round <= maxRounds && collected.length < target; round++) {
         const missing = target - collected.length;
+        const count = Math.max(20, missing);
 
-        const prompt =
-          `Genera EXACTAMENTE ${Math.max(
-            20,
-            missing
-          )} palabras o expresiones útiles en ${langName}.
-Devuelve SOLO una lista numerada del 1 al ${Math.max(20, missing)}.
+        let prompt = "";
+
+        if (activeLanguage === "zh") {
+          prompt = `
+Genera EXACTAMENTE ${count} palabras o expresiones útiles en chino (simplificado).
+Devuelve SOLO una lista numerada del 1 al ${count}.
+Formato ESTRICTO por línea:
+汉字 - pinyin_con_tonos - español
+
+Ejemplos:
+1. 你好 - nǐ hǎo - hola
+2. 谢谢 - xiè xie - gracias
+
 NO escribas saludos, explicaciones, encabezados ni texto adicional.
 NO repitas ninguna palabra.
-Evita estas palabras (ya existentes): ${Array.from(existing)
-            .slice(0, 60)
-            .join(", ")}.`;
+Evita estas palabras (ya existentes): ${avoidList || "(ninguna)"}.
+`.trim();
+        } else if (activeLanguage === "en") {
+          prompt = `
+Genera EXACTAMENTE ${count} palabras o expresiones útiles en inglés.
+Devuelve SOLO una lista numerada del 1 al ${count}.
+Formato ESTRICTO por línea:
+english - español
+
+Ejemplo:
+1. However - sin embargo
+
+NO escribas saludos, explicaciones, encabezados ni texto adicional.
+NO repitas ninguna palabra.
+Evita estas palabras (ya existentes): ${avoidList || "(ninguna)"}.
+`.trim();
+        } else {
+          // ES
+          prompt = `
+Genera EXACTAMENTE ${count} palabras o expresiones útiles en español.
+Devuelve SOLO una lista numerada del 1 al ${count}.
+Formato ESTRICTO por línea:
+español
+
+NO escribas saludos, explicaciones, encabezados ni texto adicional.
+NO repitas ninguna palabra.
+Evita estas palabras (ya existentes): ${avoidList || "(ninguna)"}.
+`.trim();
+        }
 
         const res = await window.api.aiReply({
           language: activeLanguage,
           messages: [{ role: "user", content: prompt }],
         });
 
+        // Solo líneas numeradas
         const lines = res.text
           .split(/\r?\n/)
           .map((l) => l.trim())
           .filter((l) => /^\d+[\).\-\s]+/.test(l));
 
-        const rawParsed = lines
+        const raw = lines
           .map((l) => l.replace(/^\d+[\).\-\s]+/, "").trim())
           .filter(Boolean);
 
-        for (const w of rawParsed) {
-          const key = normalizeWord(w);
-          if (!key) continue;
+        for (const line of raw) {
+          if (collected.length >= target) break;
 
-          if (existing.has(key)) continue;
-          if (seenNew.has(key)) continue;
+          if (activeLanguage === "es") {
+            const text = line.trim();
+            const key = normalizeWord(text);
+            if (!key || existing.has(key) || seenNew.has(key)) continue;
+
+            seenNew.add(key);
+            collected.push({ text });
+            continue;
+          }
+
+          if (activeLanguage === "zh") {
+            const parts = line.split(/\s*-\s*/);
+            const hanzi = (parts[0] ?? "").trim();
+            const pinyin = (parts[1] ?? "").trim();
+            const es = (parts[2] ?? "").trim();
+
+            const key = normalizeWord(hanzi);
+            if (!key || existing.has(key) || seenNew.has(key)) continue;
+
+            seenNew.add(key);
+            collected.push({
+              text: hanzi,
+              pinyin: pinyin || undefined,
+              translationEs: es || undefined,
+            });
+            continue;
+          }
+
+          // EN: "word - español"
+          const parts = line.split(/\s*-\s*/);
+          const word = (parts[0] ?? "").trim();
+          const es = (parts[1] ?? "").trim();
+
+          const key = normalizeWord(word);
+          if (!key || existing.has(key) || seenNew.has(key)) continue;
 
           seenNew.add(key);
-          collected.push(w.trim());
-
-          if (collected.length === target) break;
+          collected.push({
+            text: word,
+            translationEs: es || undefined,
+          });
         }
       }
 
       if (collected.length === 0) {
-        alert(
-          "No se han generado palabras nuevas (todas eran repetidas). Prueba otra vez."
-        );
+        alert("No se han generado palabras nuevas (todas eran repetidas). Prueba otra vez.");
         return;
       }
 
-      await upsertManyWords(user.uid, activeLanguage, collected.slice(0, 20), "ai");
+      const slice = collected.slice(0, 20);
+
+      // ✅ CLAVE: EN/ES -> upsertManyWords (evita pinyin undefined)
+      // ✅ ZH -> upsertManyWordsWithPinyin
+      if (activeLanguage === "zh") {
+        await upsertManyWordsWithPinyin(user.uid, activeLanguage, slice, "ai");
+      } else {
+        await upsertManyWords(user.uid, activeLanguage, slice, "ai");
+      }
 
       if (collected.length < 20) {
-        alert(
-          `Se han añadido ${collected.length} palabras nuevas (había muchas repetidas).`
-        );
+        alert(`Se han añadido ${collected.length} palabras nuevas (había muchas repetidas).`);
       }
     } catch (e) {
       console.error(e);
@@ -248,7 +274,6 @@ Evita estas palabras (ya existentes): ${Array.from(existing)
   async function removeWord(docId: string) {
     const user = auth.currentUser;
     if (!user) return;
-
     await deleteWord(user.uid, docId);
   }
 
@@ -295,26 +320,53 @@ Evita estas palabras (ya existentes): ${Array.from(existing)
 
             <div className="list-group">
               {items.map((it) => (
-                <div key={it.id} className="list-group-item vocab-item">
-                  <div className="vocab-left">
-                    <div className="d-flex flex-column">
-                      <span className="vocab-text">{it.text}</span>
-                      {it.pinyin && <small className="text-muted">{it.pinyin}</small>}
-                    </div>
-
-                    <span
-                      className={`badge rounded-pill ${
-                        it.source === "ai" ? "bg-info" : "bg-secondary"
-                      }`}
+                <div
+                  key={it.id}
+                  className="list-group-item d-flex justify-content-between align-items-center"
+                  style={{ gap: 16 }}
+                >
+                  {/* IZQ */}
+                  <div className="d-flex align-items-start gap-3" style={{ minWidth: 0 }}>
+                    <button
+                      className="btn btn-sm btn-outline-info"
+                      title="Escuchar"
+                      onClick={() => speakWord(it.text, activeLanguage)}
+                      type="button"
+                      style={{ flex: "0 0 auto" }}
                     >
-                      {it.source === "ai" ? "IA" : "Manual"}
-                    </span>
+                      🔊
+                    </button>
+
+                    <div className="d-flex flex-column" style={{ minWidth: 0 }}>
+                      <div className="d-flex align-items-center gap-2 flex-wrap">
+                        <span style={{ fontWeight: 600 }}>{it.text}</span>
+
+                        <span
+                          className={`badge rounded-pill ${
+                            it.source === "ai" ? "bg-info" : "bg-secondary"
+                          }`}
+                        >
+                          {it.source === "ai" ? "IA" : "Manual"}
+                        </span>
+                      </div>
+
+                      {it.pinyin && <small className="text-muted">{it.pinyin}</small>}
+
+                      {activeLanguage !== "es" && (
+                        <small className="text-muted">
+                          🇪🇸 {it.translationEs ? it.translationEs : "—"}
+                        </small>
+                      )}
+                    </div>
                   </div>
 
+                  {/* DER */}
                   <button
-                    className="btn btn-sm btn-outline-danger vocab-delete"
+                    className="btn btn-sm btn-outline-danger"
                     title="Borrar palabra"
                     onClick={() => removeWord(it.id)}
+                    type="button"
+                    style={{ flex: "0 0 auto" }}
                   >
                     🗑️
                   </button>
