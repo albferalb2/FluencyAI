@@ -31,13 +31,16 @@ Características principales
                                 traducción al español
                                 pinyin (si el idioma es chino)
 Tecnologías utilizadas
+
         Electron — aplicación de escritorio
         React + TypeScript
         Firebase Firestore
         Google Gemini API
         Web Speech API (pronunciación de palabras)
         Vite
+        
 Estado del proyecto
+
         Actualmente incluye:
                 chat con IA                
                 generación de vocabulario
